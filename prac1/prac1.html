@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Document</title>
+</head>
+<body>
+  <!-- 
+  
+  
+  # employee_app.py
+import csv
+import tkinter as tk
+from tkinter import ttk, messagebox
+from pathlib import Path
+
+DATA_FILE = Path("employees.csv")
+COLUMNS = ["employee_id", "name", "department", "salary", "email"]
+
+class EmployeeApp:
+    def __init__(self, root):
+        self.root = root
+        root.title("Employee Management System")
+        root.geometry("820x560")
+        root.resizable(False, False)
+
+        self.data = []
+        self.load_data()
+        self.create_widgets()
+        self.refresh_table()
+
+    # ---------- Data persistence ----------
+    def load_data(self):
+        self.data = []
+        if DATA_FILE.exists():
+            try:
+                with DATA_FILE.open("r", newline="", encoding="utf-8") as f:
+                    reader = csv.DictReader(f)
+                    for r in reader:
+                        # cast types
+                        try:
+                            r["salary"] = float(r.get("salary", 0)) if r.get("salary", "") != "" else 0.0
+                        except Exception:
+                            r["salary"] = 0.0
+                        self.data.append(r)
+            except Exception as e:
+                messagebox.showerror("Load Error", f"Could not load data: {e}")
+
+    def save_data(self):
+        try:
+            with DATA_FILE.open("w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=COLUMNS)
+                writer.writeheader()
+                for r in self.data:
+                    writer.writerow({
+                        "employee_id": r["employee_id"],
+                        "name": r["name"],
+                        "department": r["department"],
+                        "salary": f"{float(r.get('salary',0)):.2f}",
+                        "email": r.get("email", "")
+                    })
+        except Exception as e:
+            messagebox.showerror("Save Error", f"Could not save data: {e}")
+
+    # ---------- UI ----------
+    def create_widgets(self):
+        # Employee Information frame
+        info = ttk.LabelFrame(self.root, text="Employee Information")
+        info.place(x=10, y=10, width=800, height=140)
+
+        ttk.Label(info, text="Employee ID:").place(x=10, y=10)
+        self.e_id = ttk.Entry(info, width=18)
+        self.e_id.place(x=110, y=10)
+
+        ttk.Label(info, text="Name:").place(x=320, y=10)
+        self.e_name = ttk.Entry(info, width=38)
+        self.e_name.place(x=380, y=10)
+
+        ttk.Label(info, text="Department:").place(x=10, y=45)
+        self.e_dept = ttk.Entry(info, width=18)
+        self.e_dept.place(x=110, y=45)
+
+        ttk.Label(info, text="Salary:").place(x=320, y=45)
+        self.e_salary = ttk.Entry(info, width=18)
+        self.e_salary.place(x=380, y=45)
+
+        ttk.Label(info, text="Email:").place(x=10, y=80)
+        self.e_email = ttk.Entry(info, width=60)
+        self.e_email.place(x=110, y=80)
+
+        # Buttons
+        ttk.Button(info, text="Add Employee", command=self.add_employee).place(x=110, y=105, width=120)
+        ttk.Button(info, text="Update Employee", command=self.update_employee).place(x=240, y=105, width=120)
+        ttk.Button(info, text="Delete Employee", command=self.delete_employee).place(x=370, y=105, width=120)
+        ttk.Button(info, text="Clear Fields", command=self.clear_fields).place(x=500, y=105, width=120)
+
+        # Search frame
+        searchf = ttk.LabelFrame(self.root, text="Search")
+        searchf.place(x=10, y=160, width=800, height=70)
+        ttk.Label(searchf, text="Search:").place(x=10, y=12)
+        self.search_var = tk.StringVar()
+        ttk.Entry(searchf, textvariable=self.search_var, width=50).place(x=70, y=12)
+        ttk.Button(searchf, text="Search", command=self.search).place(x=520, y=8, width=80)
+        ttk.Button(searchf, text="Show All", command=self.show_all).place(x=610, y=8, width=80)
+
+        # Records frame
+        recf = ttk.LabelFrame(self.root, text="Employee Records")
+        recf.place(x=10, y=240, width=800, height=300)
+
+        cols = ("Employee ID", "Name", "Department", "Salary", "Email")
+        self.table = ttk.Treeview(recf, columns=cols, show="headings", selectmode="browse")
+        for c in cols:
+            self.table.heading(c, text=c)
+        self.table.column("Employee ID", width=110, anchor=tk.CENTER)
+        self.table.column("Name", width=220, anchor=tk.W)
+        self.table.column("Department", width=150, anchor=tk.W)
+        self.table.column("Salary", width=90, anchor=tk.E)
+        self.table.column("Email", width=210, anchor=tk.W)
+
+        vsb = ttk.Scrollbar(recf, orient="vertical", command=self.table.yview)
+        self.table.configure(yscrollcommand=vsb.set)
+        self.table.place(x=10, y=10, width=760, height=250)
+        vsb.place(x=775, y=10, height=250)
+
+        self.table.bind("<<TreeviewSelect>>", self.on_select)
+
+        # No employees label (shown when empty)
+        self.no_label = ttk.Label(recf, text="No employees found. Add some employees to get started!")
+
+    # ---------- Utilities ----------
+    def clear_fields(self):
+        for e in (self.e_id, self.e_name, self.e_dept, self.e_salary, self.e_email):
+            e.delete(0, tk.END)
+        for sel in self.table.selection():
+            self.table.selection_remove(sel)
+
+    def validate_inputs(self, require_id=True):
+        eid = self.e_id.get().strip()
+        name = self.e_name.get().strip()
+        dept = self.e_dept.get().strip()
+        salary_s = self.e_salary.get().strip()
+        email = self.e_email.get().strip()
+
+        if require_id and not eid:
+            messagebox.showwarning("Validation", "Employee ID is required.")
+            return None
+        if not name:
+            messagebox.showwarning("Validation", "Name is required.")
+            return None
+        if not dept:
+            messagebox.showwarning("Validation", "Department is required.")
+            return None
+        # salary optional but must be numeric if provided
+        if salary_s == "":
+            salary = 0.0
+        else:
+            try:
+                salary = float(salary_s)
+                if salary < 0:
+                    raise ValueError()
+            except Exception:
+                messagebox.showwarning("Validation", "Enter valid non-negative salary (e.g., 25000 or 25000.00).")
+                return None
+
+        # basic email validation (very simple)
+        if email and ("@" not in email or "." not in email):
+            messagebox.showwarning("Validation", "Enter a valid email or leave empty.")
+            return None
+
+        return {"employee_id": eid, "name": name, "department": dept, "salary": salary, "email": email}
+
+    def find_by_id(self, eid):
+        for i, r in enumerate(self.data):
+            if r["employee_id"] == eid:
+                return i, r
+        return None, None
+
+    # ---------- CRUD ----------
+    def add_employee(self):
+        validated = self.validate_inputs(require_id=True)
+        if not validated:
+            return
+        eid = validated["employee_id"]
+        idx, _ = self.find_by_id(eid)
+        if idx is not None:
+            messagebox.showerror("Add Error", f"Employee with ID '{eid}' already exists.")
+            return
+        self.data.append(validated)
+        self.save_data()
+        self.refresh_table()
+        self.clear_fields()
+        messagebox.showinfo("Added", "Employee added successfully.")
+
+    def update_employee(self):
+        validated = self.validate_inputs(require_id=True)
+        if not validated:
+            return
+        eid = validated["employee_id"]
+        idx, _ = self.find_by_id(eid)
+        if idx is None:
+            messagebox.showerror("Update Error", f"No employee found with ID '{eid}'.")
+            return
+        self.data[idx] = validated
+        self.save_data()
+        self.refresh_table()
+        messagebox.showinfo("Updated", "Employee updated successfully.")
+
+    def delete_employee(self):
+        sel = self.get_selected()
+        if not sel:
+            messagebox.showwarning("Delete", "Select an employee row to delete.")
+            return
+        eid = sel["employee_id"]
+        if not messagebox.askyesno("Confirm Delete", f"Delete employee {eid}?"):
+            return
+        idx, _ = self.find_by_id(eid)
+        if idx is not None:
+            del self.data[idx]
+            self.save_data()
+            self.refresh_table()
+            self.clear_fields()
+            messagebox.showinfo("Deleted", "Employee deleted.")
+
+    # ---------- Selection & table ----------
+    def refresh_table(self, rows=None):
+        for it in self.table.get_children():
+            self.table.delete(it)
+        dataset = rows if rows is not None else self.data
+        if not dataset:
+            self.no_label.place(x=20, y=120)
+            return
+        else:
+            self.no_label.place_forget()
+        for r in dataset:
+            self.table.insert("", tk.END, values=(
+                r["employee_id"],
+                r["name"],
+                r["department"],
+                f"{float(r.get('salary',0)):.2f}",
+                r.get("email", "")
+            ))
+
+    def on_select(self, event):
+        sel = self.get_selected()
+        if not sel:
+            return
+        # populate fields
+        self.e_id.delete(0, tk.END)
+        self.e_id.insert(0, sel["employee_id"])
+        self.e_name.delete(0, tk.END)
+        self.e_name.insert(0, sel["name"])
+        self.e_dept.delete(0, tk.END)
+        self.e_dept.insert(0, sel["department"])
+        self.e_salary.delete(0, tk.END)
+        self.e_salary.insert(0, f"{float(sel.get('salary',0)):.2f}")
+        self.e_email.delete(0, tk.END)
+        self.e_email.insert(0, sel.get("email", ""))
+
+    def get_selected(self):
+        sels = self.table.selection()
+        if not sels:
+            return None
+        vals = self.table.item(sels[0], "values")
+        if not vals:
+            return None
+        eid = vals[0]
+        _, row = self.find_by_id(eid)
+        return row
+
+    # ---------- Search ----------
+    def search(self):
+        term = self.search_var.get().strip().lower()
+        if not term:
+            messagebox.showinfo("Search", "Enter an Employee ID or Name to search.")
+            return
+        matched = [r for r in self.data if term in r["employee_id"].lower() or term in r["name"].lower()]
+        if not matched:
+            messagebox.showinfo("Search", "No matching employees found.")
+        self.refresh_table(matched)
+
+    def show_all(self):
+        self.search_var.set("")
+        self.refresh_table()
+
+# ---------- Run ----------
+if __name__ == "__main__":
+    root = tk.Tk()
+    style = ttk.Style(root)
+    # optional: use default theme
+    style.theme_use("default")
+    app = EmployeeApp(root)
+    root.mainloop()
+
+  
+  
+  -->
+</body>
+</html>

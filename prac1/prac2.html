@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Document</title>
+</head>
+<body>
+  
+<!-- 
+  
+import csv
+import tkinter as tk
+from tkinter import ttk, messagebox, simpledialog
+from pathlib import Path
+from collections import defaultdict
+
+DATA_FILE = Path("inventory.csv")
+LOW_STOCK_THRESHOLD = 5  # default threshold for low-stock alert
+
+# Column names for CSV and treeview
+COLUMNS = ["product_id", "name", "category", "price", "stock"]
+
+class InventoryApp:
+    def __init__(self, root):
+        self.root = root
+        root.title("Inventory Management System")
+        root.geometry("900x650")
+        root.resizable(False, False)
+
+        self.data = []  # list of dicts
+        self.load_data()
+
+        self.create_widgets()
+        self.refresh_tree()
+
+    # ---------- Data storage ----------
+    def load_data(self):
+        self.data = []
+        if DATA_FILE.exists():
+            try:
+                with DATA_FILE.open("r", newline="", encoding="utf-8") as f:
+                    reader = csv.DictReader(f)
+                    for r in reader:
+                        # Normalize types
+                        r["price"] = float(r["price"])
+                        r["stock"] = int(r["stock"])
+                        self.data.append(r)
+            except Exception as e:
+                messagebox.showerror("Load error", f"Failed to load data: {e}")
+
+    def save_data(self):
+        try:
+            with DATA_FILE.open("w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=COLUMNS)
+                writer.writeheader()
+                for row in self.data:
+                    # ensure string formatting
+                    writer.writerow({
+                        "product_id": row["product_id"],
+                        "name": row["name"],
+                        "category": row["category"],
+                        "price": f"{row['price']:.2f}",
+                        "stock": str(row["stock"])
+                    })
+        except Exception as e:
+            messagebox.showerror("Save error", f"Failed to save data: {e}")
+
+    # ---------- UI ----------
+    def create_widgets(self):
+        pad = 8
+        # Top Frame for product info
+        info_frame = ttk.LabelFrame(self.root, text="Product Information")
+        info_frame.place(x=10, y=10, width=880, height=150)
+
+        # Labels & entries
+        ttk.Label(info_frame, text="Product ID:").place(x=10, y=10)
+        self.e_id = ttk.Entry(info_frame, width=18)
+        self.e_id.place(x=110, y=10)
+
+        ttk.Label(info_frame, text="Product Name:").place(x=340, y=10)
+        self.e_name = ttk.Entry(info_frame, width=36)
+        self.e_name.place(x=450, y=10)
+
+        ttk.Label(info_frame, text="Category:").place(x=10, y=50)
+        self.e_category = ttk.Entry(info_frame, width=18)
+        self.e_category.place(x=110, y=50)
+
+        ttk.Label(info_frame, text="Price ($):").place(x=340, y=50)
+        self.e_price = ttk.Entry(info_frame, width=18)
+        self.e_price.place(x=450, y=50)
+
+        ttk.Label(info_frame, text="Stock Quantity:").place(x=10, y=90)
+        self.e_stock = ttk.Entry(info_frame, width=18)
+        self.e_stock.place(x=110, y=90)
+
+        # Buttons
+        btn_y = 115
+        ttk.Button(info_frame, text="Add Product", command=self.add_product).place(x=10, y=btn_y, width=120)
+        ttk.Button(info_frame, text="Update Product", command=self.update_product).place(x=140, y=btn_y, width=120)
+        ttk.Button(info_frame, text="Delete Product", command=self.delete_product).place(x=270, y=btn_y, width=120)
+        ttk.Button(info_frame, text="Update Stock", command=self.update_stock).place(x=400, y=btn_y, width=120)
+        ttk.Button(info_frame, text="Clear Fields", command=self.clear_fields).place(x=530, y=btn_y, width=120)
+
+        # Search & Filter Frame
+        sf_frame = ttk.LabelFrame(self.root, text="Search & Filter")
+        sf_frame.place(x=10, y=170, width=880, height=70)
+
+        ttk.Label(sf_frame, text="Search:").place(x=10, y=8)
+        self.search_var = tk.StringVar()
+        ttk.Entry(sf_frame, textvariable=self.search_var, width=30).place(x=60, y=8)
+        ttk.Button(sf_frame, text="Search", command=self.search).place(x=330, y=6, width=70)
+
+        ttk.Label(sf_frame, text="Filter by Category:").place(x=430, y=8)
+        self.category_combo = ttk.Combobox(sf_frame, values=self.get_categories(), state="readonly", width=25)
+        self.category_combo.place(x=560, y=8)
+        ttk.Button(sf_frame, text="Filter", command=self.filter_by_category).place(x=780, y=5, width=70)
+        ttk.Button(sf_frame, text="Show All", command=self.show_all).place(x=780, y=35, width=70)
+
+        # Statistics Frame
+        stat_frame = ttk.LabelFrame(self.root, text="Inventory Statistics")
+        stat_frame.place(x=10, y=245, width=880, height=60)
+        ttk.Button(stat_frame, text="Low Stock Alert", command=self.low_stock_alert).place(x=10, y=10, width=120)
+        ttk.Button(stat_frame, text="Category Summary", command=self.category_summary).place(x=140, y=10, width=140)
+        ttk.Button(stat_frame, text="Inventory Value", command=self.inventory_value).place(x=290, y=10, width=120)
+
+        # Records Frame
+        rec_frame = ttk.LabelFrame(self.root, text="Inventory Records")
+        rec_frame.place(x=10, y=315, width=880, height=325)
+
+        # Treeview
+        cols = ("Product ID", "Product Name", "Category", "Price ($)", "Stock")
+        self.tree = ttk.Treeview(rec_frame, columns=cols, show="headings", selectmode="browse")
+        for c in cols:
+            self.tree.heading(c, text=c)
+        self.tree.column("Product ID", width=100, anchor=tk.CENTER)
+        self.tree.column("Product Name", width=300, anchor=tk.W)
+        self.tree.column("Category", width=150, anchor=tk.W)
+        self.tree.column("Price ($)", width=90, anchor=tk.E)
+        self.tree.column("Stock", width=90, anchor=tk.CENTER)
+
+        vsb = ttk.Scrollbar(rec_frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=vsb.set)
+        self.tree.place(x=10, y=10, width=820, height=290)
+        vsb.place(x=835, y=10, height=290)
+
+        self.tree.bind("<<TreeviewSelect>>", self.on_tree_select)
+
+        # Message label for no products
+        self.no_products_label = ttk.Label(rec_frame, text="No products found. Add some products to get started!")
+        # If no data, we'll show label, otherwise tree will show rows
+        # initial visibility handled in refresh_tree()
+
+    # ---------- Utility ----------
+    def get_categories(self):
+        cats = sorted({row["category"] for row in self.data if row.get("category")})
+        return cats
+
+    def clear_fields(self):
+        self.e_id.delete(0, tk.END)
+        self.e_name.delete(0, tk.END)
+        self.e_category.delete(0, tk.END)
+        self.e_price.delete(0, tk.END)
+        self.e_stock.delete(0, tk.END)
+        # unselect tree
+        for i in self.tree.selection():
+            self.tree.selection_remove(i)
+
+    def validate_inputs(self, require_id=True):
+        pid = self.e_id.get().strip()
+        name = self.e_name.get().strip()
+        category = self.e_category.get().strip()
+        price_str = self.e_price.get().strip()
+        stock_str = self.e_stock.get().strip()
+
+        if require_id and not pid:
+            messagebox.showwarning("Validation", "Product ID is required.")
+            return None
+        if not name:
+            messagebox.showwarning("Validation", "Product Name is required.")
+            return None
+        if not category:
+            messagebox.showwarning("Validation", "Category is required.")
+            return None
+        try:
+            price = float(price_str)
+            if price < 0:
+                raise ValueError()
+        except Exception:
+            messagebox.showwarning("Validation", "Enter a valid non-negative price (e.g., 9.99).")
+            return None
+        try:
+            stock = int(stock_str)
+            if stock < 0:
+                raise ValueError()
+        except Exception:
+            messagebox.showwarning("Validation", "Enter a valid non-negative integer for stock quantity.")
+            return None
+        return {"product_id": pid, "name": name, "category": category, "price": price, "stock": stock}
+
+    def find_by_id(self, pid):
+        for idx, row in enumerate(self.data):
+            if row["product_id"] == pid:
+                return idx, row
+        return None, None
+
+    # ---------- CRUD ----------
+    def add_product(self):
+        validated = self.validate_inputs(require_id=True)
+        if not validated:
+            return
+        pid = validated["product_id"]
+        idx, _ = self.find_by_id(pid)
+        if idx is not None:
+            messagebox.showerror("Add error", f"A product with ID '{pid}' already exists.")
+            return
+        self.data.append(validated)
+        self.save_data()
+        self.refresh_tree()
+        self.clear_fields()
+        messagebox.showinfo("Added", "Product added successfully.")
+
+    def update_product(self):
+        validated = self.validate_inputs(require_id=True)
+        if not validated:
+            return
+        pid = validated["product_id"]
+        idx, _ = self.find_by_id(pid)
+        if idx is None:
+            messagebox.showerror("Update error", f"No product found with ID '{pid}'.")
+            return
+        # update
+        self.data[idx] = validated
+        self.save_data()
+        self.refresh_tree()
+        messagebox.showinfo("Updated", "Product updated successfully.")
+
+    def delete_product(self):
+        selected = self.get_selected_product()
+        if not selected:
+            messagebox.showwarning("Delete", "Select a product to delete (click a row).")
+            return
+        pid = selected["product_id"]
+        if not messagebox.askyesno("Confirm delete", f"Delete product {pid}?"):
+            return
+        idx, _ = self.find_by_id(pid)
+        if idx is not None:
+            del self.data[idx]
+            self.save_data()
+            self.refresh_tree()
+            self.clear_fields()
+            messagebox.showinfo("Deleted", "Product deleted.")
+
+    def update_stock(self):
+        selected = self.get_selected_product()
+        if not selected:
+            messagebox.showwarning("Update Stock", "Select a product to update stock.")
+            return
+        pid = selected["product_id"]
+        # Ask user for operation: set absolute or add/subtract
+        choice = messagebox.askquestion("Stock Operation",
+                                        "Choose OK to set a new quantity, Cancel to add/subtract amount.",
+                                        icon='question')
+        if choice == "ok":
+            # set new
+            val = simpledialog.askinteger("Set stock", "Enter new stock quantity:", minvalue=0)
+            if val is None:
+                return
+            new_stock = val
+        else:
+            # add/subtract
+            val = simpledialog.askinteger("Change stock", "Enter amount to add (use negative to subtract):")
+            if val is None:
+                return
+            new_stock = selected["stock"] + val
+            if new_stock < 0:
+                messagebox.showerror("Invalid", "Resulting stock cannot be negative.")
+                return
+
+        idx, _ = self.find_by_id(pid)
+        if idx is not None:
+            self.data[idx]["stock"] = new_stock
+            self.save_data()
+            self.refresh_tree()
+            messagebox.showinfo("Stock Updated", f"Stock for {pid} updated to {new_stock}.")
+            # reflect in entries
+            self.e_stock.delete(0, tk.END)
+            self.e_stock.insert(0, str(new_stock))
+
+    # ---------- Selection / Display ----------
+    def refresh_tree(self, rows=None):
+        # rows: optional list to show, otherwise self.data shown
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        dataset = rows if rows is not None else self.data
+        if not dataset:
+            self.no_products_label.place(x=20, y=120)
+            return
+        else:
+            self.no_products_label.place_forget()
+        for row in dataset:
+            self.tree.insert("", tk.END, values=(
+                row["product_id"],
+                row["name"],
+                row["category"],
+                f"{row['price']:.2f}",
+                str(row["stock"])
+            ))
+        # update categories combobox
+        self.category_combo["values"] = self.get_categories()
+
+    def get_selected_product(self):
+        sel = self.tree.selection()
+        if not sel:
+            return None
+        vals = self.tree.item(sel[0], "values")
+        if not vals:
+            return None
+        pid = vals[0]
+        _, row = self.find_by_id(pid)
+        return row
+
+    def on_tree_select(self, event):
+        row = self.get_selected_product()
+        if not row:
+            return
+        # populate entries
+        self.e_id.delete(0, tk.END)
+        self.e_id.insert(0, row["product_id"])
+        self.e_name.delete(0, tk.END)
+        self.e_name.insert(0, row["name"])
+        self.e_category.delete(0, tk.END)
+        self.e_category.insert(0, row["category"])
+        self.e_price.delete(0, tk.END)
+        self.e_price.insert(0, f"{row['price']:.2f}")
+        self.e_stock.delete(0, tk.END)
+        self.e_stock.insert(0, str(row["stock"]))
+
+    # ---------- Search & Filter ----------
+    def search(self):
+        term = self.search_var.get().strip().lower()
+        if not term:
+            messagebox.showinfo("Search", "Enter search text (Product ID or Name).")
+            return
+        matched = [r for r in self.data if term in r["product_id"].lower() or term in r["name"].lower()]
+        if not matched:
+            messagebox.showinfo("Search", "No matching products found.")
+        self.refresh_tree(matched)
+
+    def filter_by_category(self):
+        cat = self.category_combo.get().strip()
+        if not cat:
+            messagebox.showinfo("Filter", "Select a category to filter.")
+            return
+        matched = [r for r in self.data if r["category"] == cat]
+        if not matched:
+            messagebox.showinfo("Filter", f"No products in category '{cat}'.")
+        self.refresh_tree(matched)
+
+    def show_all(self):
+        self.refresh_tree()
+
+    # ---------- Statistics ----------
+    def low_stock_alert(self):
+        low = [r for r in self.data if r["stock"] <= LOW_STOCK_THRESHOLD]
+        if not low:
+            messagebox.showinfo("Low Stock Alert", "No products are below the low-stock threshold.")
+            return
+        # present list in a small window
+        win = tk.Toplevel(self.root)
+        win.title("Low Stock Products")
+        win.geometry("450x300")
+        ttk.Label(win, text=f"Products with stock ≤ {LOW_STOCK_THRESHOLD}").pack(padx=10, pady=6)
+        tv = ttk.Treeview(win, columns=("ID", "Name", "Stock"), show="headings")
+        tv.heading("ID", text="Product ID")
+        tv.heading("Name", text="Name")
+        tv.heading("Stock", text="Stock")
+        tv.column("ID", width=100)
+        tv.column("Name", width=240)
+        tv.column("Stock", width=80, anchor=tk.CENTER)
+        tv.pack(expand=True, fill=tk.BOTH, padx=10, pady=6)
+        for r in low:
+            tv.insert("", tk.END, values=(r["product_id"], r["name"], r["stock"]))
+
+    def category_summary(self):
+        # Build summary of counts and stock and value per category
+        by_cat = defaultdict(lambda: {"count": 0, "stock": 0, "value": 0.0})
+        for r in self.data:
+            by_cat[r["category"]]["count"] += 1
+            by_cat[r["category"]]["stock"] += r["stock"]
+            by_cat[r["category"]]["value"] += r["price"] * r["stock"]
+        if not by_cat:
+            messagebox.showinfo("Category Summary", "No products available.")
+            return
+        win = tk.Toplevel(self.root)
+        win.title("Category Summary")
+        win.geometry("520x350")
+        tv = ttk.Treeview(win, columns=("Category", "Count", "Total Stock", "Total Value ($)"), show="headings")
+        for col in ("Category", "Count", "Total Stock", "Total Value ($)"):
+            tv.heading(col, text=col)
+        tv.column("Category", width=200)
+        tv.column("Count", width=80, anchor=tk.CENTER)
+        tv.column("Total Stock", width=120, anchor=tk.CENTER)
+        tv.column("Total Value ($)", width=120, anchor=tk.E)
+        tv.pack(expand=True, fill=tk.BOTH, padx=10, pady=10)
+        for cat, stats in sorted(by_cat.items()):
+            tv.insert("", tk.END, values=(cat, stats["count"], stats["stock"], f"{stats['value']:.2f}"))
+
+    def inventory_value(self):
+        total = sum(r["price"] * r["stock"] for r in self.data)
+        messagebox.showinfo("Inventory Value", f"Total inventory value: ${total:.2f}")
+
+# ---------- Run ----------
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = InventoryApp(root)
+    root.mainloop()
+
+
+
+-->
+
+</body>
+</html>
